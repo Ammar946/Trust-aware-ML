@@ -1,0 +1,536 @@
+% ==============================================================================
+% Uncertainty-Gated Hybrid Cascade for Trust-Aware Credit Card Fraud Detection
+% AI 630: Responsible Artificial Intelligence — Final Research Paper
+% Format: ACM 2-Column Conference Proceedings (acmart sigconf)
+% ==============================================================================
+\documentclass[sigconf,nonacm]{acmart}
+
+\settopmatter{printacmref=false,printfolios=true,authorsperrow=5}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\pagestyle{plain}
+\emergencystretch=1.5em
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dblfloatsep}{6pt plus 2pt minus 2pt}
+
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{multirow}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=fullflexible,
+  frame=single,
+  xleftmargin=2pt,
+  xrightmargin=2pt,
+  rulecolor=\color{gray!45},
+  backgroundcolor=\color{gray!6},
+  aboveskip=3pt,
+  belowskip=3pt
+}
+
+\begin{document}
+
+\title{Uncertainty-Gated Hybrid Cascade for Trust-Aware Credit Card Fraud Detection: Combining Calibrated Tabular Triage with De-Anchored LLM Auditing}
+\subtitle{AI 630: Responsible Artificial Intelligence --- Final Project Paper}
+
+\author{Muhammad Ammar}
+\affiliation{%
+  \institution{SBASSE, LUMS}
+  \city{Lahore}
+  \country{Pakistan}
+}
+\author{Hammad Ahmad}
+\affiliation{%
+  \institution{SBASSE, LUMS}
+  \city{Lahore}
+  \country{Pakistan}
+}
+\author{Muhammad Rizwan}
+\affiliation{%
+  \institution{SBASSE, LUMS}
+  \city{Lahore}
+  \country{Pakistan}
+}
+\author{Muhammad Daud}
+\affiliation{%
+  \institution{SBASSE, LUMS}
+  \city{Lahore}
+  \country{Pakistan}
+}
+\author{Sarmad Ali}
+\affiliation{%
+  \institution{SBASSE, LUMS}
+  \city{Lahore}
+  \country{Pakistan}
+}
+
+\renewcommand{\shortauthors}{Ammar, Ahmad, Rizwan, Daud, and Ali}
+
+% ==============================================================================
+% ABSTRACT
+% ==============================================================================
+\begin{abstract}
+Automated credit card fraud detection operates under competing Responsible AI constraints: authorization gateways demand sub-$50\text{ ms}$ latency under severe class imbalance ($\approx 2\%$ fraud), yet deterministic tabular classifiers fail silently with high-confidence false negatives on ambiguous or unfamiliar transactions. Conversely, Large Language Models (LLMs) can reason over rich behavioral context, but their multi-second inference latency precludes full-stream deployment. We propose an \emph{Uncertainty-Gated Hybrid Cascade} that unifies calibrated tabular triage, Bayesian uncertainty estimation, and selective LLM auditing. System-1 pairs a calibrated LightGBM scorer with a $20$-pass Monte Carlo (MC) Dropout multilayer perceptron (\texttt{CreditNet}) to estimate epistemic standard deviation $\sigma_{\text{MC}}(x)$. A validation-tuned Dual Uncertainty Gate automates transactions only when both aleatoric margin ($\lvert p(x) - \theta^* \rvert \ge 0.03$ around $\theta^*=0.08$) and epistemic uncertainty ($\sigma_{\text{MC}}(x) \le 0.0880$) are satisfied, routing ambiguous or high-variance cases to a System-2 \texttt{gemini-3.5-flash-lite} auditor via tabular-to-text case briefs. Evaluated on a $100{,}000$-transaction chronological benchmark ($N_{\text{test}}=16{,}707$), the Dual Gate automates $90.14\%$ of traffic ($90.08\% \pm 0.20\%$ across five seeds) in $1.15\text{ ms}$ per transaction on CPU, improving automated-slice Expected Calibration Error (ECE) to $0.0049$, raising F1 from $0.2344$ to $0.2500$, and intercepting $62$ silent false negatives, with only $9.7\%$ overlap between aleatoric and epistemic triggers. Furthermore, paired live LLM experiments ($N=40$) uncover two critical failure modes in off-the-shelf LLM auditing---\emph{$50\%$-boundary base-rate anchoring} ($\text{F1}=0.0870$) and \emph{numeric score echoing} ($r=1.00$)---and demonstrate that score-blind base-rate-calibrated prompting breaks echoing ($r=0.34$), lifting ambiguous-slice fraud recall from $33.3\%$ to $93.3\%$ and blended F1 to $0.5600$.
+\end{abstract}
+
+\keywords{Trust-Aware Machine Learning, Credit Card Fraud Detection, Probability Calibration, Monte Carlo Dropout, Selective Classification, Large Language Models, De-Anchoring}
+
+\maketitle
+
+% ==============================================================================
+% 1. INTRODUCTION
+% ==============================================================================
+\section{Introduction}
+
+Payment authorization networks process thousands of card transactions per second under asymmetric operational risks and strict service-level agreements (SLAs) of $50\text{--}100\text{ ms}$ per decision. In this high-stakes setting, Responsible AI requires more than high aggregate ranking metrics. Undetected frauds (false negatives) inflict direct chargeback losses, card-network penalties, and consumer harm, whereas excessive false alarms (false positives) lock legitimate cardholders out of essential purchases during travel or emergencies. Because fraudulent transactions typically constitute only $0.17\%\text{--}2.1\%$ of total payment volume~\cite{jesus2022turning}, standard point-estimate classifiers exhibit two acute reliability failures. First, neural networks trained with class-reweighted losses become severely miscalibrated, producing distorted probabilities that mislead downstream risk engines~\cite{guo2017calibration}. Second, even well-calibrated gradient-boosted decision trees output deterministic point estimates without quantifying \emph{epistemic uncertainty}---failing silently when confronted with unfamiliar spending bursts, synthetic identities, or cross-border account takeovers~\cite{gal2016dropout,amodei2016concrete}.
+
+Recent advances in tabular-to-text serialization enable Large Language Models (LLMs) to audit structured financial records with natural-language rationales~\cite{hegselmann2023tabllm,tan2025finfrerag,lin2026rlfraud}. In principle, an LLM can synthesize multi-factor context---such as whether an international card-not-present purchase reflects benign streaming usage while traveling or rapid card testing on a newly opened account---while generating human-readable audit trails for regulatory compliance. In practice, however, invoking an LLM synchronously across an entire transaction stream is operationally infeasible: at a measured latency of $1.43\text{ s}$ per call, auditing $16{,}707$ test transactions sequentially requires approximately $6.6\text{ hours}$, violating real-time payment SLAs by nearly two orders of magnitude. Moreover, how off-the-shelf LLMs behave when presented with low-base-rate tabular risk scores inside an escalation pipeline remains poorly understood.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{architecture.png}
+  \caption{Overview of the proposed Two-Tier Uncertainty-Gated Hybrid Cascade. System-1 pairs calibrated LightGBM scoring with $20$-pass MC Dropout uncertainty estimation in $1.15\text{ ms}$ single-transaction latency, automating $90.14\%$ of traffic and escalating the uncertain $9.86\%$ tail to a score-blind, base-rate-calibrated System-2 LLM auditor.}
+  \label{fig:architecture}
+\end{figure}
+
+To bridge the gap between fast, silent-failing tabular classifiers and expressive, high-latency LLM auditors, we design, implement, and rigorously evaluate an \emph{Uncertainty-Gated Hybrid Cascade} (Figure~\ref{fig:architecture}). Rather than treating abstention as a terminal dead-end that burdens human queues~\cite{geifman2017selective}, our architecture decomposes predictive uncertainty into \emph{aleatoric ambiguity} (proximity of calibrated risk $p(x)$ to the cost-optimal decision threshold $\theta^*$) and \emph{epistemic model ignorance} (posterior variance $\sigma_{\text{MC}}(x)$ across stochastic dropout sub-networks). Routine, in-distribution transactions clear instantly on System-1, while only the $\approx 10\%$ uncertain tail is serialized into structured forensic briefs for System-2 resolution. Our primary contributions are fourfold:
+\begin{enumerate}
+  \item \textbf{Leakage-Free Hybrid Cascade Architecture:} We formulate a two-tier fraud detection pipeline evaluated under strict chronological splitting ($100{,}000$ transactions) that pairs LightGBM discrimination ($\text{ROC-AUC}=0.8426$, $\text{ECE}=0.0056$) with \texttt{CreditNet} MC Dropout uncertainty, automating $90.14\%$ of test traffic ($90.08\% \pm 0.20\%$ across five seeds) at $1.15\text{ ms}$ single-transaction CPU latency.
+  \item \textbf{Orthogonal Dual-Gate Verification:} Through matched-coverage ablations, we prove that aleatoric margin and epistemic variance capture nearly disjoint failure modes ($9.7\%$ overlap across $1{,}647$ escalated transactions, isolating $51$ and $39$ unique frauds respectively) and achieve a lower Area Under the Risk--Coverage Curve ($\text{AURC}=0.0153$) than either gate alone.
+  \item \textbf{Resolution of Class-Weighted Calibration Distortion:} We diagnose why post-hoc Temperature Scaling learns $T < 1$ ($T=0.76$) on class-weighted fraud networks, proving via unweighted ($\texttt{pos\_weight}=1.0 \Rightarrow T=1.03 > 1$) and Platt-scaling ablations that multiplicative logit scaling cannot correct additive prior shifts, whereas Platt scaling reduces \texttt{CreditNet} ECE by $99.6\%$ ($0.2335 \rightarrow 0.0010$).
+  \item \textbf{Discovery of LLM Base-Rate Anchoring and Score Echoing:} Through paired live evaluations with \texttt{gemini-\allowbreak 3.5-\allowbreak flash-\allowbreak lite}, we show that off-the-shelf prompts suffer catastrophic recall collapse ($\text{F1}=0.0870$) due to $50\%$-boundary anchoring, while showing numeric System-1 probabilities induces verbatim score echoing ($r=1.00$). Our proposed \emph{score-blind base-rate-calibrated} serialization breaks echoing ($r=0.34$), raising fraud recall on hard ambiguous cases from $33.3\%$ to $93.3\%$ and lifting hybrid F1 to $0.5600$.
+\end{enumerate}
+
+% ==============================================================================
+% 2. RELATED WORK
+% ==============================================================================
+\section{Related Work}
+
+\subsection{Tabular Learning vs.\ Deep Architectures in Fraud Detection}
+Despite the success of deep learning in perceptual modalities, Grinsztajn et al.~\cite{grinsztajn2022tree} demonstrated across extensive benchmarks that gradient-boosted decision trees (GBDTs) such as LightGBM and XGBoost consistently outperform deep neural networks on heterogeneous tabular data due to irregular decision boundaries, uninformative features, and rotational non-invariance. Specialized tabular neural architectures---including ResNet-like MLPs and FT-Transformer~\cite{gorishniy2021revisiting}, prior-data fitted networks such as TabPFN~\cite{hollmann2023tabpfn}, and sequential transaction transformers such as FraudTransformer~\cite{aminian2025fraudtransformer}---narrow this gap on structured benchmarks. Meanwhile, Jesus et al.~\cite{jesus2022turning} established through the Bank Account Fraud (BAF) suite that realistic financial fraud streams exhibit severe class imbalance, temporal non-stationarity, and asymmetric error costs. Crucially, however, tree ensembles output deterministic point probabilities without an intrinsic measure of epistemic weight uncertainty, whereas standalone class-weighted neural networks suffer degraded precision and probability distortion. Our System-1 design exploits this complementarity directly: we use LightGBM for primary calibrated risk scoring and retain a lightweight dropout MLP (\texttt{CreditNet}) specifically as a Bayesian epistemic sensor.
+
+\subsection{Calibration, Bayesian Uncertainty, and Selective Classification}
+Modern neural networks frequently output overconfident or distorted probability estimates. Guo et al.~\cite{guo2017calibration} showed that post-hoc Temperature Scaling---dividing logits by a single validation-tuned scalar $T > 0$---effectively reduces Expected Calibration Error (ECE) on balanced multiclass vision tasks while preserving accuracy and ranking metrics. However, under heavy class reweighting, logit distributions undergo an additive log-odds shift that single-parameter scaling cannot recenter, motivating comparison with two-parameter Platt scaling~\cite{platt1999probabilistic}. To capture model ignorance on unfamiliar inputs, Gal and Ghahramani~\cite{gal2016dropout} proved that retaining stochastic dropout masks during inference (MC Dropout) approximates variational inference in deep Gaussian processes, yielding a tractable epistemic variance estimate $\sigma_{\text{MC}}^2(x)$.
+
+Uncertainty estimates become actionable through \emph{selective classification} (classification with a reject option). Geifman and El-Yaniv~\cite{geifman2017selective} formalized risk--coverage trade-offs for deep networks, while Hendrycks and Gimpel~\cite{hendrycks2017baseline} established confidence baselines for misclassification and out-of-distribution (OOD) detection, and Pugnana et al.~\cite{pugnana2024selective} benchmarked selective deep learning strategies. Related distribution-free frameworks include conformal prediction~\cite{angelopoulos2021gentle} and prototype-conditioned conformal risk control on temporal transaction graphs~\cite{chen2026protocp}. A key limitation of classical selective classification is that rejected instances are simply discarded or routed to costly manual review queues. In contrast, our cascade couples a dual aleatoric--epistemic gate to an automated System-2 contextual auditor and validates a leak-free meta-combiner for full-stream resolution.
+
+\subsection{Tabular-to-Text Serialization and LLM Auditing}
+Converting structured rows into natural-language templates allows pre-trained LLMs to perform zero- and few-shot reasoning over tabular attributes. Hegselmann et al.~\cite{hegselmann2023tabllm} (TabLLM) demonstrated competitive few-shot classification via text serialization, and Li et al.~\cite{li2024anomaly} extended LLM serialization to tabular anomaly detection. Within financial services, Tan et al.~\cite{tan2025finfrerag} (FinFRE-RAG) combined retrieval-augmented context with structured feature descriptions for fraud detection, while Lin et al.~\cite{lin2026rlfraud} applied reinforcement learning to train LLMs for interpretable credit card fraud rationales. Existing LLM-for-fraud studies, however, evaluate LLMs as standalone first-line classifiers---ignoring the $1\text{--}3\text{ s}$ latency barrier in payment gateways---and do not examine cognitive biases that arise when an LLM audits cases pre-filtered by a low-base-rate tabular model. Our work extends this literature by restricting LLM auditing to the $<10\%$ uncertain slice and uncovering two systematic biases---\emph{base-rate threshold anchoring} and \emph{numeric score echoing}---along with a score-blind de-anchoring protocol that restores independent forensic reasoning.
+
+% ==============================================================================
+% 3. DATASET AND PREPROCESSING
+% ==============================================================================
+\section{Dataset and Preprocessing}
+
+\subsection{Dataset Source, Fraud Typology, and Feature Schema}
+Our primary empirical evaluation uses the public \emph{Credit Card Fraud Detection 2026} benchmark (\texttt{credit\_\allowbreak card\_\allowbreak fraud\_\allowbreak detection\_\allowbreak 2026.csv}), comprising $100{,}000$ timestamped card transactions spanning January 1 to December 31, 2026, with binary ground-truth target \texttt{is\_fraud} (auxiliarily validated during pipeline prototyping against legacy European cardholder subsets). Exactly $2{,}055$ transactions are fraudulent, yielding an imbalanced positive prevalence of $2.055\%$ ($\approx 47.7:1$ negative-to-positive ratio). Across the full corpus, positive instances span four operational fraud archetypes: Card-Not-Present (CNP) fraud ($1{,}054$ cases), Account Takeover ($447$ cases), Synthetic Identity fraud ($309$ cases), and Card-Present counterfeit/skimming fraud ($245$ cases).
+
+After removing non-predictive identifiers (\texttt{transaction\_\allowbreak id}, \texttt{customer\_\allowbreak id}, raw timestamps, and post-event labels), each transaction is represented by $d = 35$ interpretable features organized into three modalities:
+\begin{itemize}
+  \item \textbf{Numerical Behavioral, Velocity \& Spatial Features ($20$):} Transaction amount, local hour, customer age, account tenure (\texttt{account\_\allowbreak age\_\allowbreak days}), credit limit, credit score, card count, rolling frequency and spend bursts (\texttt{transactions\_\allowbreak last\_\allowbreak 1h/\allowbreak 24h/\allowbreak 7d}, \texttt{amount\_\allowbreak last\_\allowbreak 1h/\allowbreak 24h}, \texttt{days\_\allowbreak since\_\allowbreak last\_\allowbreak transaction}), historical baselines (\texttt{avg\_\allowbreak transaction\_\allowbreak amount\_\allowbreak 30d}, \texttt{std\_\allowbreak transaction\_\allowbreak amount\_\allowbreak 30d}, \texttt{amount\_\allowbreak vs\_\allowbreak avg\_\allowbreak ratio}), physical displacement (\texttt{distance\_\allowbreak from\_\allowbreak home\_\allowbreak km}, \texttt{distance\_\allowbreak from\_\allowbreak last\_\allowbreak tx\_\allowbreak km}), and prior risk counts (\texttt{num\_\allowbreak declined\_\allowbreak last\_\allowbreak 30d}, \texttt{num\_\allowbreak chargebacks\_\allowbreak ever}).
+  \item \textbf{Categorical Context Attributes ($9$):} \texttt{merchant\_\allowbreak category}, \texttt{merchant\_\allowbreak country}, \texttt{transaction\_\allowbreak channel}, \texttt{device\_\allowbreak type}, \texttt{browser}, \texttt{email\_\allowbreak domain}, \texttt{customer\_\allowbreak gender}, \texttt{customer\_\allowbreak state}, and \texttt{transaction\_\allowbreak day\_\allowbreak of\_\allowbreak week}.
+  \item \textbf{Binary Security \& Channel Flags ($6$):} \texttt{card\_\allowbreak present}, \texttt{international\_\allowbreak transaction}, \texttt{high\_\allowbreak risk\_\allowbreak country}, \texttt{used\_\allowbreak chip}, \texttt{used\_\allowbreak pin}, and \texttt{is\_\allowbreak weekend}.
+\end{itemize}
+
+\begin{table}[t]
+  \centering
+  \caption{Strict chronological temporal partition of the 2026 credit card benchmark (zero future-to-past leakage).}
+  \label{tab:splits}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{llrrr}
+    \toprule
+    \textbf{Partition} & \textbf{Calendar Window} & \textbf{Transactions} & \textbf{Frauds} & \textbf{Prevalence} \\
+    \midrule
+    Train & Jan 1 -- Aug 31, 2026 & 66,388 & 1,341 & 2.020\% \\
+    Validation / Calib & Sep 1 -- Oct 31, 2026 & 16,905 & 362 & 2.141\% \\
+    Test (Holdout) & Nov 1 -- Dec 31, 2026 & 16,707 & 352 & 2.107\% \\
+    \midrule
+    \textbf{Total} & \textbf{Full Year 2026} & \textbf{100,000} & \textbf{2,055} & \textbf{2.055\%} \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\subsection{Domain-Aware Imputation and Temporal Splitting}
+During exploratory data auditing, we identified $41{,}709$ missing entries in the \texttt{browser} attribute when parsed by standard dataframe loaders. Cross-tabulating against \texttt{transaction\_channel} revealed that missingness was structural rather than random: \texttt{browser} was absent exclusively on physical Point-of-Sale (POS) and ATM transactions where no web browser exists. Dropping these rows would have eliminated nearly all card-present commerce and introduced severe selection bias; zero- or mode-imputing would have conflated physical terminals with online Chrome sessions. We therefore imputed missing entries explicitly as \texttt{'None/In-Store'}, preserving channel semantics for both tree splits and downstream text serialization.
+
+Furthermore, random stratified splitting (\texttt{shuffle=True}) is invalid in payment fraud detection because future customer velocity profiles and seasonal patterns leak backward into training. We sorted all $100{,}000$ records strictly by \texttt{transaction\_\allowbreak datetime} and partitioned them chronologically into an $8$-month Training split (Jan--Aug), a $2$-month Validation/Calibration split (Sep--Oct), and a held-out $2$-month Q4 Test split (Nov--Dec), summarized in Table~\ref{tab:splits}. Both \texttt{StandardScaler} (applied to the $20$ numerical columns) and \texttt{OrdinalEncoder} (applied to the $9$ categorical columns, mapping unseen categories in validation/test to $-1$) were fitted \emph{exclusively} on the $66{,}388$ training transactions. All operating thresholds ($\theta^*$), post-hoc calibration parameters ($T$, Platt coefficients), Dual Gate cutoffs ($\Delta, \tau_\sigma$), and System-2 meta-combiner weights were tuned strictly on the Sep--Oct validation split.
+
+\subsection{Dataset Limitations}
+Transparency requires noting two synthetic artifacts uncovered during our audit of this public benchmark. First, the \texttt{transaction\_\allowbreak day\_\allowbreak of\_\allowbreak week} string attribute does not consistently align with the calendar weekday of \texttt{transaction\_\allowbreak datetime}, and card identifiers map one-to-one with customer IDs. Second, monthly fraud prevalence remains relatively stationary across the year ($1.87\%\text{--}2.29\%$), meaning the Nov--Dec partition represents a strict temporal holdout rather than an abrupt covariate shift. Consequently, empirical gains reported here validate the mechanics of selective uncertainty routing and LLM de-anchoring under controlled conditions rather than claiming real-world issuer deployment performance.
+
+% ==============================================================================
+% 4. METHODOLOGY
+% ==============================================================================
+\section{Methodology}
+
+\subsection{System-1: Hybrid Tabular Predictors}
+A central design finding of our work is that no single tabular model simultaneously provides optimal discrimination, native probability calibration, and Bayesian epistemic variance. We therefore construct System-1 as a parallel hybrid of two fast predictors over $\mathbf{x} \in \mathbb{R}^{35}$:
+
+\paragraph{Primary Risk Scorer (LightGBM)}
+We train a gradient-boosted decision tree ensemble (\texttt{n\_estimators}=300, \texttt{learning\_rate}=0.05, \texttt{num\_leaves}=31) using unweighted binary log-loss on the training split. Because unweighted log-loss is a strictly proper scoring rule, LightGBM produces probabilities $p_{\text{LGBM}}(\mathbf{x}) \in [0, 1]$ natively aligned with the $2.02\%$ empirical prior. On the validation split, we sweep candidate thresholds $\theta \in [0.05, 0.70]$ to maximize positive-class F1, obtaining the cost-effective operating threshold $\theta^* = 0.08$.
+
+\paragraph{Bayesian Epistemic Backbone (\texttt{CreditNet})}
+Tree ensembles do not expose posterior weight variance on unfamiliar feature combinations. We pair LightGBM with \texttt{CreditNet}, a four-layer PyTorch multilayer perceptron with architecture $35 \rightarrow 128 \rightarrow 64 \rightarrow 32 \rightarrow 1$, interleaved with $\text{ReLU}$ activations and $\text{Dropout}(p = 0.25)$ after each hidden layer:
+\begin{equation}
+\begin{split}
+  \mathbf{h}^{(\ell)} &= \text{Dropout}_{0.25}\!\bigl(\text{ReLU}(\mathbf{W}^{(\ell)} \mathbf{h}^{(\ell-1)} + \mathbf{b}^{(\ell)})\bigr), \\
+  z(\mathbf{x}) &= \mathbf{w}^{(4)\top}\mathbf{h}^{(3)} + b^{(4)}.
+\end{split}
+\end{equation}
+To prevent gradient starvation under the $48.5:1$ negative-to-positive training ratio, \texttt{CreditNet} is trained for $10$ epochs ($\text{Adam}$, $\text{lr}=2\times 10^{-3}$, weight decay $10^{-4}$, batch size $512$, restoring the minimum validation-loss checkpoint) using damped class-weighted binary cross-entropy:
+\begin{equation}
+  \mathcal{L}_{\text{BCE}} = -\frac{1}{N}\sum_{i=1}^{N} \Bigl[ w_{\text{pos}}\, y_i \log \sigma(z_i) + (1 - y_i)\log\bigl(1 - \sigma(z_i)\bigr) \Bigr],
+\end{equation}
+where $w_{\text{pos}} = 0.5 \cdot (N_{\text{neg}} / N_{\text{pos}}) = 24.25$.
+
+\subsection{Post-Hoc Calibration Under Prior Shift}
+Following Guo et al.~\cite{guo2017calibration}, Temperature Scaling rescales frozen validation logits $z(\mathbf{x})$ by a single scalar $T > 0$ learned via L-BFGS minimization of unweighted validation negative log-likelihood:
+\begin{equation}
+  \hat{p}_{\text{TS}}(\mathbf{x}) = \sigma\!\left(\frac{z(\mathbf{x})}{T}\right), \qquad T = 0.7577.
+\end{equation}
+Because $T > 0$ is a strictly monotonic transformation, ROC-AUC and PR-AUC remain invariant. However, training with $w_{\text{pos}} > 1$ shifts optimal Bayes logits upward by an additive constant $+\log w_{\text{pos}} \approx +3.19$. Because $z / T$ lacks an intercept term, it cannot undo an additive shift; instead, L-BFGS selects $T < 1$ to push negative logits ($z < 0$, representing $98\%$ of data) further negative, reducing majority-class loss while sharpening probabilities near zero. To verify and correct this mechanism, we also fit two-parameter Platt scaling~\cite{platt1999probabilistic} on validation logits:
+\begin{equation}
+  \hat{p}_{\text{Platt}}(\mathbf{x}) = \sigma\bigl(a \cdot z(\mathbf{x}) + b\bigr),
+\end{equation}
+where the learned intercept $b < 0$ directly absorbs $-\log w_{\text{pos}}$.
+
+\subsection{Epistemic Uncertainty via Monte Carlo Dropout}
+Following Gal and Ghahramani~\cite{gal2016dropout}, we retain active dropout masks (\texttt{model.train()}) in \texttt{CreditNet} at test time and execute $M = 20$ stochastic forward passes per transaction, drawing thinned weight realizations $\{\widehat{\mathbf{W}}_m\}_{m=1}^{M}$:
+\begin{equation}
+  \bar{p}(\mathbf{x}) = \frac{1}{M}\sum_{m=1}^{M}\hat{p}_m(\mathbf{x}), \qquad
+  \sigma_{\text{MC}}(\mathbf{x}) = \sqrt{\frac{1}{M}\sum_{m=1}^{M}\bigl(\hat{p}_m(\mathbf{x}) - \bar{p}(\mathbf{x})\bigr)^2},
+\end{equation}
+where $\hat{p}_m(\mathbf{x}) = \sigma(f(\mathbf{x}; \widehat{\mathbf{W}}_m))$. When $\mathbf{x}$ lies in a densely populated training manifold, sub-networks agree ($\sigma_{\text{MC}}(\mathbf{x}) \approx 0$); when $\mathbf{x}$ exhibits unfamiliar covariate combinations, sub-network predictions diverge ($\sigma_{\text{MC}}(\mathbf{x}) \gg 0$). Our implementation also computes the information-theoretic decomposition into total predictive Shannon entropy $\mathbb{H}[Y \mid \mathbf{x}]$ and mutual information $\mathbb{I}[Y; \mathbf{W} \mid \mathbf{x}] = \mathbb{H}[Y \mid \mathbf{x}] - \frac{1}{M}\sum_{m=1}^M \mathbb{H}[Y \mid \mathbf{x}, \widehat{\mathbf{W}}_m]$.
+
+\subsection{The Dual Uncertainty Gate}
+Point-estimate margin gating alone misses overconfident out-of-distribution errors, whereas epistemic gating alone ignores well-represented transactions sitting squarely on the decision boundary. We therefore grant a transaction fast-path System-1 automation ($g(\mathbf{x}) = 1$) if and only if it passes two simultaneous checks:
+\begin{equation}
+  \text{Automate}(\mathbf{x}) \iff \underbrace{\Bigl(\lvert p_{\text{LGBM}}(\mathbf{x}) - \theta^* \rvert \ge \Delta\Bigr)}_{\text{Aleatoric Margin Gate}} \;\land\; \underbrace{\Bigl(\sigma_{\text{MC}}(\mathbf{x}) \le \tau_{\sigma}\Bigr)}_{\text{Epistemic Variance Gate}}.
+  \label{eq:dualgate}
+\end{equation}
+Both gate hyperparameters are calibrated strictly on the Sep--Oct validation set without touching test labels: $\tau_\sigma$ is fixed at the $94\text{th}$ percentile of validation $\sigma_{\text{MC}}$ ($\tau_\sigma = 0.0880$), and $\Delta$ is swept over $[0.02, 0.25]$ to achieve a target $\approx 90\%$ validation automation budget, yielding $\Delta = 0.03$ (escalating all transactions in the ambiguity zone $p_{\text{LGBM}}(\mathbf{x}) \in [0.05, 0.11)$ as well as any transaction with $\sigma_{\text{MC}}(\mathbf{x}) > 0.0880$).
+
+\subsection{System-2: Serialization, De-Anchoring, and Meta-Combination}
+Transactions rejected by Equation~\eqref{eq:dualgate} ($g(\mathbf{x}) = 0$) are converted by our tabular-to-text serializer (\texttt{src/\allowbreak system2/\allowbreak serializer.py}) into structured forensic briefs grouping transaction telemetry, velocity bursts, spatial deviations, hardware authentication (\texttt{used\_chip}, \texttt{used\_pin}), credit/tenure profile, and triage context:
+\begin{lstlisting}
+=== FRAUD INVESTIGATION BRIEF: TXN-00094695 ===
+[DETAILS] $273.33 (Grocery) | Russia (High-Risk) | Mobile App | CNP
+[PROFILE] 3 tx in 1h ($441.69) | 1.82x 30d avg | 10354.2 km from home
+- Hardware Auth: Chip=No, PIN=No | Prior Declines/Chargebacks: 0/0
+[TRIAGE] Escalated Ambiguous Zone | MC Std: 0.0711 | Prior: 2.06%, th*=8.0%
+\end{lstlisting}
+
+We investigate three System-2 resolution mechanisms:
+\begin{enumerate}
+  \item \textbf{Offline Heuristic Proxy \& Validation-Calibrated Combiner:} For zero-cost full-stream benchmarking across all $1{,}647$ escalated test cases, a domain rule scorer evaluates spatial, velocity, amount-ratio, and unauthenticated CNP flags. Because raw heuristic scores lie on $[0, 1]$ centered near $0.50$ rather than the $2.06\%$ prior scale, naive linear blending ($0.65\,p_{\text{LGBM}} + 0.35\,p_{\text{proxy}}$) inflates false positives at $\theta^*=0.08$. We resolve this by fitting a leak-free logistic meta-combiner on validation-set escalations over $[\operatorname{logit}(p_{\text{LGBM}}), p_{\text{proxy}}, \sigma_{\text{MC}}]$ with validation-tuned blend weight $\alpha^* = 0.05$.
+  \item \textbf{Base-Rate-Calibrated LLM Prompting:} Escalated briefs are dispatched to \texttt{gemini-\allowbreak 3.5-\allowbreak flash-\allowbreak lite} (\texttt{temperature}=0.1, JSON schema mode returning \texttt{verdict}, \texttt{fraud\_\allowbreak probability}, \texttt{risk\_\allowbreak tier}, and \texttt{rationale}, with exponential $429$ rate-limit backoff and calibrated row-aware fallback). To counter $50\%$-boundary anchoring, we explicitly inject the $2.06\%$ stream base rate and $\theta^* = 0.08$ calibration rule.
+  \item \textbf{Score-Blind Forensic De-Anchoring:} Because displaying $p_{\text{LGBM}}(\mathbf{x})$ numerically induces lightweight LLMs to echo the float verbatim, our score-blind mode withholds the exact System-1 percentage while preserving prior and threshold context, forcing independent multi-factor semantic evaluation before blending $p_{\text{ens}}(\mathbf{x}) = 0.80\,p_{\text{LGBM}}(\mathbf{x}) + 0.20\,p_{\text{LLM}}(\mathbf{x})$.
+\end{enumerate}
+
+% ==============================================================================
+% 5. EXPERIMENTAL SETUP AND METRICS
+% ==============================================================================
+\section{Experimental Setup and Evaluation Metrics}
+
+All experiments are executed in Python 3.13 (PyTorch 2.15, LightGBM 4.7, scikit-learn 1.9) on an Apple Silicon CPU with fixed deterministic seeds (\texttt{seed}=42 for main tables, plus five independent seeds $\{42, 43, 44, 45, 46\}$ for stability analysis). Because no single metric captures trustworthiness under $2.06\%$ class imbalance, we evaluate across four orthogonal dimensions:
+\begin{itemize}
+  \item \textbf{Discrimination:} Area Under the ROC Curve (ROC-AUC), Precision--Recall AUC (PR-AUC / Average Precision), and positive-class F1-score at $\theta^* = 0.08$ ($\theta=0.50$ for uncalibrated/temperature-scaled \texttt{CreditNet}, or validation-tuned thresholds where noted).
+  \item \textbf{Probabilistic Calibration:} $10$-bin Expected Calibration Error, $\text{ECE} = \sum_{b=1}^{10} \frac{|B_b|}{N}\lvert \text{acc}(B_b) - \text{conf}(B_b) \rvert$, Class-Conditional ECE ($\text{ECE}_{y=1}, \text{ECE}_{y=0}$), and Brier Score $\frac{1}{N}\sum_{i=1}^N (\hat{p}_i - y_i)^2$.
+  \item \textbf{Selective Safety \& Economic Utility:} Automation Coverage $c = \frac{1}{N}\sum_i g(\mathbf{x}_i)$; Area Under the Risk--Coverage Curve (AURC); \emph{Silent False Negatives} (true frauds $y_i=1$ predicted negative $\hat{y}_i=0$ with high subjective confidence $\max(p_i, 1-p_i) \ge 0.80$); and operational dollar loss under a realistic financial cost matrix~\cite{jesus2022turning}: $C_{\text{FN}} = \$250$ (chargeback loss), $C_{\text{FP}} = \$15$ (customer friction), and $C_{\text{audit}} = \$5$ (Tier-2 review).
+  \item \textbf{Latency Conventions:} We explicitly separate \emph{batch-amortized} latency (total wall-clock inference time over $16{,}707$ rows divided by $16{,}707$) from true \emph{single-transaction} (\texttt{batch\_size}=1) sequential latency averaged over $200$ scorer runs and $50 \times 20$-pass MC Dropout runs. Statistical uncertainty between full-stream models is quantified via $500$-resample paired bootstrap $95\%$ confidence intervals.
+\end{itemize}
+
+% ==============================================================================
+% 6. EMPIRICAL RESULTS AND ABLATIONS
+% ==============================================================================
+\section{Empirical Results and Ablation Analysis}
+
+\begin{table*}[t]
+  \centering
+  \caption{Main benchmark across seven system configurations on the held-out Nov--Dec 2026 test partition ($N = 16{,}707$, $352$ frauds). Best full-coverage and selective values are bolded.}
+  \label{tab:benchmark}
+  \begin{tabular}{lccccccc}
+    \toprule
+    \textbf{Architecture / Configuration} & \textbf{Threshold $\theta$} & \textbf{Coverage} & \textbf{ROC-AUC} & \textbf{PR-AUC} & \textbf{F1-Score} & \textbf{ECE $\downarrow$} & \textbf{Silent FN $\downarrow$} \\
+    \midrule
+    1. CreditNet Uncalibrated (\texttt{pw}=24.25) & 0.50 & 100.00\% & 0.8389 & 0.1309 & 0.1642 & 0.2335 & 21 \\
+    2. CreditNet + Temperature Scaling ($T=0.76$) & 0.50 & 100.00\% & 0.8389 & 0.1309 & 0.1642 & 0.2020 & 35 \\
+    3. CreditNet + Platt Scaling ($a\cdot z + b$) & 0.095 & 100.00\% & 0.8389 & 0.1309 & 0.2093 & \textbf{0.0010} & -- \\
+    4. LightGBM Baseline (Forced System-1) & 0.08 & 100.00\% & 0.8426 & \textbf{0.1603} & 0.2344 & 0.0056 & 232 \\
+    5. Selective Abstention (Dual Gate Auto-Only) & 0.08 & \textbf{90.14\%} & 0.8396 & 0.1583 & \textbf{0.2500} & 0.0049 & \textbf{170} \\
+    6. Hybrid Cascade (Sys-1 + Untuned Rule Proxy) & 0.08 & 100.00\% & 0.8381 & 0.1485 & 0.1683 & 0.0098 & 175 \\
+    7. Hybrid Cascade (Sys-1 + Val-Calibrated Sys-2) & 0.08 & 100.00\% & \textbf{0.8430} & 0.1602 & 0.2338 & 0.0055 & 231 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.78\textwidth]{experiments/results_2026/cascade_performance_comparison.png}
+  \vspace{-5pt}
+  \caption{Comparison across primary architectures on the held-out test split ($N=16{,}707$): (left) ROC-AUC and PR-AUC discrimination; (center) Expected Calibration Error (ECE, lower is better); (right) positive-class F1-score.}
+  \label{fig:cascade_comparison}
+\end{figure*}
+
+\subsection{Main Architecture Benchmark}
+Table~\ref{tab:benchmark} and Figure~\ref{fig:cascade_comparison} report end-to-end performance across seven configurations on the $16{,}707$ test transactions. Consistent with tabular learning theory~\cite{grinsztajn2022tree}, unweighted LightGBM (Row 4) substantially outperforms standalone \texttt{CreditNet} (Row 1) in both ranking ($\text{ROC-AUC}: 0.8426$ vs.\ $0.8389$, $95\%$ CI $[0.8269, 0.8613]$; $\text{PR-AUC}: 0.1603$ vs.\ $0.1309$) and native calibration ($\text{ECE}: 0.0056$ vs.\ $0.2335$). Nevertheless, when forced to decide on $100\%$ of traffic at $\theta^* = 0.08$, LightGBM commits $232$ silent false negatives---confident misses where $1 - p_{\text{LGBM}}(\mathbf{x}) \ge 0.92$.
+
+Applying our validation-tuned Dual Gate (Row 5) automates $15{,}060$ transactions ($90.14\%$ coverage, matching the $90\%$ SLA target without test-set tuning) and escalates $1{,}647$ uncertain transactions ($9.86\%$, capturing $107$ of the $352$ total test frauds---a $3.08\times$ fraud concentration over random sampling). On the automated fast path, F1 improves from $0.2344$ to $0.2500$, ECE drops from $0.0056$ to $0.0049$, and silent false negatives fall from $232$ to $170$ ($62$ confident misses intercepted).
+
+Rows 6 and 7 reveal a critical lesson for System-2 integration. In Row 6, the hand-crafted rule proxy raises fraud recall on the $1{,}647$ escalated cases from $0.421$ to $0.953$ (recovering $57$ of the $62$ escalated silent misses), but because its uncalibrated $[0,1]$ risk score mismatches the $\theta^*=0.08$ operating scale, it introduces $1{,}023$ additional false positives ($272 \rightarrow 1{,}295$). Paired bootstrap ($500$ resamples) confirms that while the ROC-AUC difference vs.\ LightGBM is statistically indistinguishable ($\Delta\text{ROC-AUC} = -0.0045$, $95\%$ CI $[-0.0109, +0.0030]$), the untuned proxy significantly degrades overall F1 ($\Delta\text{F1} = -0.0656$, $95\%$ CI $[-0.0882, -0.0442]$). Fitting our leak-free validation logistic combiner (Row 7) eliminates $1{,}013$ of those $1{,}023$ excess false positives ($\text{EscFP}=282$), achieving the highest overall $\text{ROC-AUC}$ ($0.8430$) and lower full-stream $\text{ECE}$ ($0.0055$) than LightGBM while raising escalated recall ($0.421 \rightarrow 0.430$)---demonstrating that calibration alignment is essential before blending Tier-2 scores.
+
+\subsection{Dual Gate Orthogonality and Multi-Seed Stability}
+To verify whether both uncertainty gates are necessary, Table~\ref{tab:gate_ablation} and Figure~\ref{fig:ablations}(a) compare five routing policies at matched $90.14\%$ test coverage ($15{,}060$ automated, $1{,}647$ escalated). Random abstention leaves F1 ($0.2364$) and ECE ($0.0055$) virtually unchanged, capturing only $34.4$ frauds by chance. Epistemic-only gating ($\sigma_{\text{MC}}$) achieves the best automated-slice calibration ($\text{ECE}=0.0043$) and captures $95$ frauds, whereas Aleatoric-only margin gating ($\lvert p - \theta^* \rvert$) maximizes automated-slice F1 ($0.2705$) by excising boundary errors ($125$ frauds escalated) but suffers poor global risk--coverage ordering ($\text{AURC}=0.2154$) because high-margin misclassifications remain unranked.
+
+\begin{table}[t]
+  \centering
+  \caption{Gate component ablation at matched $90.14\%$ coverage ($N_{\text{esc}}=1{,}647$) and full-curve AURC.}
+  \label{tab:gate_ablation}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lccccc}
+    \toprule
+    \textbf{Routing Policy ($90.14\%$ Cov)} & \textbf{Auto F1 $\uparrow$} & \textbf{Auto ECE $\downarrow$} & \textbf{Auto Silent FN $\downarrow$} & \textbf{Esc.\ Frauds $\uparrow$} & \textbf{AURC $\downarrow$} \\
+    \midrule
+    Random Abstention (5-run mean) & 0.2364 & 0.0055 & 208.6 & 34.4 (9.8\%) & -- \\
+    Epistemic-Only ($\sigma_{\text{MC}} \le \tau'$) & 0.2104 & \textbf{0.0043} & 186 & 95 (27.0\%) & 0.0186 \\
+    Aleatoric-Only ($\lvert p - \theta^* \rvert \ge \Delta'$) & \textbf{0.2705} & 0.0044 & \textbf{148} & \textbf{125 (35.5\%)} & 0.2154 \\
+    \textbf{Proposed Dual Gate (Alea $\land$ Epi)} & 0.2500 & 0.0049 & 170 & 107 (30.4\%) & \textbf{0.0153} \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+Decomposing the $1{,}647$ Dual Gate escalations proves strong complementarity: $630$ transactions ($51$ true frauds) fail \emph{only} the aleatoric margin gate, $858$ transactions ($39$ true frauds) fail \emph{only} the epistemic gate, and just $159$ transactions ($17$ frauds, $9.7\%$ of escalations) trigger both. Consequently, combining both signals yields the lowest overall $\text{AURC}=0.0153$. Across five independent random training seeds ($\{42,\dots,46\}$), Dual Gate routing remains highly stable, achieving $90.08\% \pm 0.20\%$ coverage, $0.0044 \pm 0.0004$ automated ECE, $169.2 \pm 1.3$ automated silent FNs, and $0.8359 \pm 0.0024$ \texttt{CreditNet} ROC-AUC.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.80\textwidth]{experiments/results_2026/fig_ablations_and_llm.png}
+  \vspace{-5pt}
+  \caption{Three-part ablation study: (a) Gate component ablation at matched $90.14\%$ coverage; (b) \texttt{CreditNet} calibration diagnosis resolving the $T<1$ prior-shift anomaly via Platt scaling and unweighted BCE; (c) Paired $40$-case live \texttt{gemini-3.5-flash-lite} prompting and score-blind de-anchoring results.}
+  \label{fig:ablations}
+\end{figure*}
+
+\subsection{Resolving the $T < 1$ Calibration Anomaly}
+In standard overconfident neural networks, Temperature Scaling learns $T > 1$ to soften logits~\cite{guo2017calibration}. On \texttt{CreditNet} ($\texttt{pos\_weight}=24.25$), however, L-BFGS consistently converges to $T = 0.7577 < 1$ ($5$-seed mean $0.769 \pm 0.114$), reducing ECE modestly ($0.2335 \rightarrow 0.2020$) while increasing high-confidence misses ($21 \rightarrow 35$ at $\theta=0.50$). Table~\ref{tab:calib_diag} and Figure~\ref{fig:ablations}(b) confirm our prior-shift explanation: when \texttt{CreditNet} is trained with unweighted BCE ($\texttt{pos\_weight}=1.0$), uncalibrated ECE begins at $0.0050$ and Temperature Scaling learns $T = 1.0336 > 1$ ($\text{ECE} \rightarrow 0.0033$). Under $\texttt{pos\_weight}=24.25$, majority legitimate logits sit near $z \approx -2.0$ ($\sigma(z)\approx 0.12 \gg 0.02$), forcing single-scalar scaling to choose $T < 1$ so that $z/T$ becomes more negative. Two-parameter Platt scaling absorbs the $+\log(24.25)$ offset via its intercept $b$, slashing ECE by $99.6\%$ ($0.2335 \rightarrow 0.0010$) and Brier loss by $81.6\%$ ($0.1055 \rightarrow 0.0194$).
+
+\begin{table}[t]
+  \centering
+  \caption{Diagnosis of \texttt{CreditNet} miscalibration under class weighting ($N_{\text{test}}=16{,}707$).}
+  \label{tab:calib_diag}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lccccc}
+    \toprule
+    \textbf{\texttt{CreditNet} Variant} & \textbf{Temp.\ $T$} & \textbf{ROC-AUC} & \textbf{F1} & \textbf{ECE $\downarrow$} & \textbf{Brier $\downarrow$} \\
+    \midrule
+    Weighted ($\texttt{pw}=24.25$), Uncalibrated & 1.0000 & \textbf{0.8389} & 0.1642 & 0.2335 & 0.1055 \\
+    Weighted ($\texttt{pw}=24.25$) + Temp.\ Scaling & 0.7577 & \textbf{0.8389} & 0.1642 & 0.2020 & 0.0998 \\
+    Weighted ($\texttt{pw}=24.25$) + Platt Scaling & -- & \textbf{0.8389} & \textbf{0.2093} & \textbf{0.0010} & \textbf{0.0194} \\
+    Unweighted ($\texttt{pw}=1.0$), Uncalibrated & 1.0000 & 0.8313 & 0.1834 & 0.0050 & 0.0196 \\
+    Unweighted ($\texttt{pw}=1.0$) + Temp.\ Scaling & \textbf{1.0336} & 0.8313 & 0.1892 & 0.0033 & 0.0195 \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\subsection{Financial Cost Utility and Latency Economics}
+Evaluating \texttt{CreditNet}'s epistemic uncertainty ($\sigma_{\text{MC}}$ mean $0.0694$ on misclassified test cases vs.\ $0.0542$ on correct predictions, $+28.0\%$ higher) under the operational cost matrix ($C_{\text{FN}}=\$250, C_{\text{FP}}=\$15, C_{\text{audit}}=\$5$) demonstrates substantial economic utility (Figure~\ref{fig:cost_opt}): selective deferral reduces total test-stream financial loss from $\$71{,}010$ ($100\%$ automated baseline) to $\$57{,}095$, yielding net savings of $\$13{,}915$ ($19.6\%$ loss reduction).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.72\linewidth]{experiments/results_2026/fig_cost_optimization.png}
+  \vspace{-6pt}
+  \caption{Selective financial loss optimization across automation coverage levels on the Nov--Dec 2026 test set ($C_{\text{FN}}=\$250, C_{\text{FP}}=\$15, C_{\text{audit}}=\$5$), achieving $\$13{,}915$ ($19.6\%$) net savings over $100\%$ automation.}
+  \label{fig:cost_opt}
+\end{figure}
+
+Table~\ref{tab:latency} details measured CPU latencies. For $90.14\%$ of cardholders, true single-transaction (\texttt{batch\_size}=1) inference completes in $1.15\text{ ms}$ ($0.35\text{ ms}$ LightGBM + $0.81\text{ ms}$ for $20$ sequential MC Dropout passes), comfortably satisfying $<50\text{ ms}$ card-network SLAs. Escalating only the $9.86\%$ tail reduces projected synchronous live-LLM stream latency from $1{,}430\text{ ms/tx}$ ($\approx 6.6\text{ hours}$ for $16{,}707$ transactions) to $142.01\text{ ms/tx}$---a $90.1\%$ reduction in both latency and API token expenditure.
+
+\begin{table}[t]
+  \centering
+  \caption{Measured CPU inference latency and synchronous LLM stream projections ($N_{\text{test}}=16{,}707$).}
+  \label{tab:latency}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lcc}
+    \toprule
+    \textbf{Pipeline Stage / Deployment Mode} & \textbf{Batch-Amortized} & \textbf{Single-Tx (\texttt{batch}=1)} \\
+    \midrule
+    LightGBM Risk Scorer ($300$ trees) & $0.0019\text{ ms/tx}$ & $0.35\text{ ms}$ \\
+    \texttt{CreditNet} MC Dropout ($M=20$ passes) & $0.0271\text{ ms/tx}$ & $0.81\text{ ms}$ \\
+    \textbf{System-1 Total (Fast Path, $90.14\%$ traffic)} & $\mathbf{0.0290\textbf{ ms/tx}}$ & $\mathbf{1.15\textbf{ ms}}$ \\
+    Full Cascade w/ Offline Heuristic Proxy & $0.0409\text{ ms/tx}$ & -- \\
+    Live \texttt{gemini-3.5-flash-lite} API Call (Measured) & -- & $1{,}430\text{ ms}$ ($1.43\text{ s}$) \\
+    Projected Cascade w/ Sync Live LLM ($9.86\%$ esc.) & -- & $\mathbf{142.01\textbf{ ms/tx}}$ \\
+    Baseline: Standalone LLM on $100\%$ of Stream & -- & $1{,}430.00\text{ ms/tx}$ \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+% ==============================================================================
+% 7. LIVE LLM AUDIT AND DE-ANCHORING
+% ==============================================================================
+\section{Live LLM Auditing: Base-Rate Anchoring and De-Anchoring}
+
+\subsection{Paired Three-Regime Experimental Setup}
+To evaluate real-world LLM reasoning on genuinely borderline cases, we isolated all $789$ test transactions falling inside the aleatoric ambiguity band $p_{\text{LGBM}}(\mathbf{x}) \in [0.05, 0.11)$ ($68$ frauds, $721$ legitimate) and drew a fixed stratified sample of $N = 40$ cases ($15$ true frauds, $25$ legitimate; \texttt{seed}=42). We evaluated \texttt{gemini-\allowbreak 3.5-\allowbreak flash-\allowbreak lite} across three controlled serialization regimes on the \emph{exact same} $40$ transactions, comparing against LightGBM alone ($\theta^*=0.08$).
+
+\subsection{Quantitative Findings: Threshold Anchoring and Score Echoing}
+Table~\ref{tab:gemini_live} and Figure~\ref{fig:ablations}(c) expose two striking behavioral properties of off-the-shelf LLM auditing:
+
+\paragraph{1. $50\%$-Boundary Base-Rate Anchoring}
+Under the uncalibrated prompt (Row 2, which displays \texttt{Model Predicted Fraud Probability: 5.0\%--10.5\%} without class-prior context), \texttt{gemini-\allowbreak 3.5-\allowbreak flash-\allowbreak lite} clears $18/21$ ($85.7\%$) non-timeout legitimate cases ($18/25 = 72.0\%$ overall including $4$ legacy timeouts), but suffers near-total recall collapse: $\text{TP}=1, \text{FN}=14$ ($\text{Recall}=6.7\%, \text{F1}=0.0870$). Inspecting the rationales reveals that the LLM interprets a $7.4\%$ or $10.4\%$ fraud score through a conversational $50\%$ decision boundary, repeatedly concluding that a $\approx 7\%$ probability is ``minimal'' despite representing a $3.6\times\text{--}5.1\times$ elevation over the $2.06\%$ base rate---clearing four true frauds whose System-1 scores ($0.089\text{--}0.105$) already exceeded $\theta^*=0.08$.
+
+\paragraph{2. Numeric Score Echoing vs.\ Score-Blind De-Anchoring}
+Injecting explicit base-rate context ($2.06\%$ stream prior and $\theta^*=0.08$ calibration rule, Row 3) resolves threshold anchoring, boosting recall $5\times$ ($6.7\% \rightarrow 33.3\%$), precision $3.1\times$ ($12.5\% \rightarrow 38.5\%$), and F1 $4.1\times$ ($0.0870 \rightarrow 0.3571$). Yet computing the Pearson correlation between $p_{\text{LGBM}}$ and $p_{\text{LLM}}$ across live calls reveals $r = 1.00$: when shown System-1's exact percentage, the lightweight LLM defers to and copies the tabular float verbatim, replicating LightGBM's confusion matrix ($\text{TP}=5,\text{FP}=8,\text{TN}=17,\text{FN}=10$) without adding independent signal.
+
+Withholding the numeric System-1 score (\textbf{Score-Blind Forensic Mode}, Row 4, achieving $40/40$ live API responses with zero timeouts via exponential $429$ backoff) breaks numeric echoing ($r$ drops from $1.00$ to $0.34$). Forced to reason directly over the $35$ behavioral, spatial, and hardware attributes, \texttt{gemini-3.5-flash-lite} catches $14$ of $15$ true frauds ($\text{Recall}=93.3\%$, $\text{F1}=0.5490$). Ensembling System-1 with Score-Blind Gemini ($0.80\,p_{\text{LGBM}} + 0.20\,p_{\text{LLM}}$, Row 5) achieves the best performance across \emph{every} metric: $\text{Recall}=93.3\%$, $\text{Precision}=40.0\%$ (vs.\ $38.5\%$ LightGBM), $\text{F1}=0.5600$ ($+56.8\%$ relative gain over LightGBM and $+544\%$ over uncalibrated Gemini), and ambiguous-slice $\text{ROC-AUC}=0.6080$ (vs.\ $0.5893$ LightGBM).
+
+\begin{table}[t]
+  \centering
+  \caption{Paired $N=40$ ambiguous-case evaluation ($15$ frauds, $25$ legit) comparing LightGBM against three live \texttt{gemini-3.5-flash-lite} prompting regimes.}
+  \label{tab:gemini_live}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lcccccc}
+    \toprule
+    \textbf{Evaluator / Prompt Regime} & \textbf{TP/FP/TN/FN} & \textbf{Recall} & \textbf{Prec.} & \textbf{F1 $\uparrow$} & \textbf{ROC-AUC} & \textbf{Corr.\ $r$} \\
+    \midrule
+    1. LightGBM Alone ($\theta^*=0.08$) & 5/8/17/10 & 33.3\% & 38.5\% & 0.3571 & 0.5893 & 1.00 \\
+    2. Gemini (Uncalibrated Prompt) & 1/7/18/14 & 6.7\% & 12.5\% & 0.0870 & 0.4947 & 0.99 \\
+    3. Gemini (Base-Rate Calibrated) & 5/8/17/10 & 33.3\% & 38.5\% & 0.3571 & 0.5893 & 1.00 \\
+    4. Gemini (Score-Blind Forensic) & 14/22/3/1 & \textbf{93.3\%} & 38.9\% & 0.5490 & 0.5440 & \textbf{0.34} \\
+    5. \textbf{Sys-1 + Score-Blind Blend} & \textbf{14/21/4/1} & \textbf{93.3\%} & \textbf{40.0\%} & \textbf{0.5600} & \textbf{0.6080} & -- \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\subsection{Qualitative Forensic Case Studies}
+Inspecting individual trajectories across regimes illustrates how score-blind auditing rescues subtle tabular misses while retaining auditability:
+\begin{itemize}
+  \item \textbf{Rescued Tabular False Negative (\texttt{TXN-00086866}, $y=1$, $\$280.30$ Auto \& Transportation):} LightGBM scored this fraud at $p_{\text{LGBM}} = 0.0796 < 0.08$ (false negative), and uncalibrated Gemini echoed $0.0796$ (\texttt{LEGITIMATE\_CLEARED}, citing ``card-present verification and low $7.96\%$ probability''). Score-Blind Gemini assigned $p_{\text{LLM}} = 0.89$ (\texttt{CRITICAL}, \texttt{FRAUD\_CONFIRMED}), identifying that despite physical terminal entry in a high-risk country, \emph{both chip and PIN were disabled} alongside a $12.96\times$ amount spike on an $8$-day-old account with $4$ recent declines. Similarly, on \texttt{TXN-00084102} ($y=1$, $p_{\text{LGBM}}=0.0685$), Score-Blind Gemini caught the $4$-tx/$1\text{ h}$ velocity burst over $4{,}300\text{ km}$ away that LightGBM missed.
+  \item \textbf{Benign Travel Streaming Cleared (\texttt{TXN-00084969}, $y=0$, $\$31.01$ Entertainment \& Streaming):} Escalated due to $p_{\text{LGBM}}=0.0653$ and $5{,}067\text{ km}$ home distance, Score-Blind Gemini cleared the transaction ($p_{\text{LLM}}=0.045$, \texttt{LOW}), noting zero velocity spikes and a routine $\$31.01$ digital subscription consistent with travel.
+  \item \textbf{High-Velocity Lookalike False Positive (\texttt{TXN-00094718}, $y=0$, $\$3.44$ Streaming):} Exhibiting $6$ transactions in $1\text{ h}$ ($\text{total }\$608.65$) $6{,}403\text{ km}$ from home ($p_{\text{LGBM}}=0.1012, \sigma_{\text{MC}}=0.1006$), both LightGBM and Gemini flagged this legitimate burst as card-testing fraud---illustrating irreducible aleatoric overlap where step-up mobile OTP verification is the appropriate operational action.
+\end{itemize}
+
+% ==============================================================================
+% 8. LIMITATIONS AND RESPONSIBLE AI
+% ==============================================================================
+\section{Limitations and Responsible AI Considerations}
+
+\paragraph{External Validity and Synthetic Stationarity}
+As established in Section~3.3, the 2026 benchmark is synthetic with flat monthly fraud prevalence ($\approx 2.0\%\text{--}2.1\%$). While MC Dropout successfully isolates unfamiliar feature combinations, evaluating the Dual Gate under genuine non-stationary concept drift---such as the NeurIPS Bank Account Fraud benchmark~\cite{jesus2022turning} or adversarial syndicate adaptation---is essential before production claims can be made.
+
+\paragraph{Precision--Recall Trade-Off and Traveler Fairness}
+Score-blind forensic prompting dramatically improves fraud recall ($93.3\%$) on ambiguous cases but flags $21/25$ borderline legitimate transactions, most of which involve international card-not-present activity. In deployment, treating System-2 \texttt{FRAUD\_CONFIRMED} verdicts as hard card blocks would disproportionately burden international travelers and expatriates. Responsible deployment should therefore map System-2 escalations to \emph{frictionless step-up authentication} (e.g., one-tap mobile push or 3D-Secure OTP) rather than hard declines, and audit false-positive disparities across customer demographics and regions.
+
+\paragraph{Asynchronous Architecture and Data Privacy}
+Although gating reduces amortized synchronous latency to $142.0\text{ ms/tx}$, tail latencies on individual LLM calls ($1.0\text{--}1.8\text{ s}$, plus occasional rate-limit retries) still exceed strict $<50\text{ ms}$ point-of-sale budgets. Production payment gateways should execute System-2 \emph{asynchronously} out-of-band (provisional micro-hold or post-auth freeze on online fulfillment) or deploy quantized open-weight LLMs on dedicated on-premise GPUs, which simultaneously eliminates third-party transmission of sensitive cardholder behavioral profiles.
+
+% ==============================================================================
+% 9. CONCLUSION
+% ==============================================================================
+\section{Conclusion}
+
+We presented an Uncertainty-Gated Hybrid Cascade for trust-aware credit card fraud detection that reconciles real-time authorization latency with explainable semantic auditing. By pairing calibrated LightGBM risk scoring with $20$-pass MC Dropout epistemic uncertainty in \texttt{CreditNet}, our validation-tuned Dual Gate automates $90.14\%$ of held-out traffic ($90.08\% \pm 0.20\%$ across five seeds) in $1.15\text{ ms}$ single-transaction latency while achieving $0.0049$ ECE, intercepting $62$ silent false negatives, and combining nearly orthogonal aleatoric and epistemic triggers ($9.7\%$ overlap, $\text{AURC}=0.0153$). Our diagnostic ablations resolved the $T < 1$ class-weighting calibration anomaly via Platt scaling ($99.6\%$ ECE reduction) and demonstrated leak-free System-2 meta-calibration ($\text{ROC-AUC}=0.8430$). Finally, live \texttt{gemini-3.5-flash-lite} experiments uncovered $50\%$-boundary base-rate anchoring and $r=1.00$ numeric score echoing, showing that score-blind base-rate-calibrated briefs restore independent forensic reasoning and lift ambiguous-slice F1 from $0.0870$ to $0.5600$. Future work will extend score-blind auditing to local open-weight models across full-stream escalations on real-world non-stationary banking datasets.
+
+% ==============================================================================
+% REFERENCES
+% ==============================================================================
+\begin{thebibliography}{16}
+
+\bibitem{amodei2016concrete}
+Dario Amodei, Chris Olah, Jacob Steinhardt, Paul Christiano, John Schulman, and Dan Man{\'e}. 2016.
+Concrete Problems in AI Safety.
+\textit{arXiv preprint arXiv:1606.06565} (2016).
+
+\bibitem{aminian2025fraudtransformer}
+Gholamali Aminian, Andrew Elliott, Tian Li, et al. 2025.
+FraudTransformer: Time-Aware GPT for Transaction Fraud Detection.
+\textit{arXiv preprint arXiv:2509.23712} (2025).
+
+\bibitem{angelopoulos2021gentle}
+Anastasios~N. Angelopoulos and Stephen Bates. 2021.
+A Gentle Introduction to Conformal Prediction and Distribution-Free Uncertainty Quantification.
+\textit{arXiv preprint arXiv:2107.07511} (2021).
+
+\bibitem{chen2026protocp}
+Xiang Chen, Shuo Gong, et al. 2026.
+Temporal Graph Prototype-Conditioned Conformal Prediction for Fraud Detection.
+\textit{arXiv preprint arXiv:2608.15768} (2026).
+
+\bibitem{gal2016dropout}
+Yarin Gal and Zoubin Ghahramani. 2016.
+Dropout as a Bayesian Approximation: Representing Model Uncertainty in Deep Learning.
+In \textit{Proceedings of the 33rd International Conference on Machine Learning (ICML)}. 1050--1059.
+
+\bibitem{geifman2017selective}
+Yonatan Geifman and Ran El-Yaniv. 2017.
+Selective Classification for Deep Neural Networks.
+In \textit{Advances in Neural Information Processing Systems (NeurIPS)}. 4878--4887.
+
+\bibitem{gorishniy2021revisiting}
+Yury Gorishniy, Ivan Rubachev, Valentin Khrulkov, and Artem Babenko. 2021.
+Revisiting Deep Learning Models for Tabular Data.
+In \textit{Advances in Neural Information Processing Systems (NeurIPS)}. 18932--18943.
+
+\bibitem{grinsztajn2022tree}
+L{\'e}o Grinsztajn, Edouard Oyallon, and Ga{\"e}l Varoquaux. 2022.
+Why Do Tree-Based Models Still Outperform Deep Learning on Typical Tabular Data?
+In \textit{Advances in Neural Information Processing Systems (NeurIPS) Datasets and Benchmarks Track}. 507--520.
+
+\bibitem{guo2017calibration}
+Chuan Guo, Geoff Pleiss, Yu Sun, and Kilian~Q. Weinberger. 2017.
+On Calibration of Modern Neural Networks.
+In \textit{Proceedings of the 34th International Conference on Machine Learning (ICML)}. 1321--1330.
+
+\bibitem{hegselmann2023tabllm}
+Stefan Hegselmann, Alejandro Buendia, Hunter Lang, Monica Agrawal, Xiaoyi Jiang, and David Sontag. 2023.
+TabLLM: Few-Shot Classification of Tabular Data with Large Language Models.
+In \textit{Proceedings of the 26th International Conference on Artificial Intelligence and Statistics (AISTATS)}. 5549--5581.
+
+\bibitem{hendrycks2017baseline}
+Dan Hendrycks and Kevin Gimpel. 2017.
+A Baseline for Detecting Misclassified and Out-of-Distribution Examples in Neural Networks.
+In \textit{International Conference on Learning Representations (ICLR)}.
+
+\bibitem{hollmann2023tabpfn}
+Noah Hollmann, Samuel M{\"u}ller, Katharina Eggensperger, and Frank Hutter. 2023.
+TabPFN: A Transformer That Solves Small Tabular Classification Problems in a Second.
+In \textit{International Conference on Learning Representations (ICLR)}.
+
+\bibitem{jesus2022turning}
+S{\'e}rgio Jesus, Jos{\'e} Pombal, Duarte Alves, Andr{\'e}~F. Cruz, Pedro Saleiro, Rita~P. Ribeiro, Jo{\~a}o Gama, and Pedro Bizarro. 2022.
+Turning the Tables: Biased, Imbalanced, Dynamic Tabular Datasets for ML Evaluation.
+In \textit{Advances in Neural Information Processing Systems (NeurIPS) Datasets and Benchmarks Track}. 33563--33575.
+
+\bibitem{li2024anomaly}
+Aodong Li, Yunhan Zhao, Chen Qiu, Marius Kloft, Padhraic Smyth, Maja Rudolph, and Stephan Mandt. 2024.
+Anomaly Detection of Tabular Data Using LLMs.
+\textit{arXiv preprint arXiv:2406.16308} (2024).
+
+\bibitem{lin2026rlfraud}
+Chen Lin, Yuxuan Zhang, Ming Ran, Wei Xue, Hao Fan, Yifan Xu, Zhaoxiang Wan, Shuo Han, Yike Guo, and Jie Song. 2026.
+Reinforcement Learning of Large Language Models for Interpretable Credit Card Fraud Detection.
+\textit{arXiv preprint arXiv:2601.05578} (2026).
+
+\bibitem{platt1999probabilistic}
+John~C. Platt. 1999.
+Probabilistic Outputs for Support Vector Machines and Comparisons to Regularized Likelihood Methods.
+In \textit{Advances in Large Margin Classifiers}. MIT Press, 61--74.
+
+\bibitem{pugnana2024selective}
+Andrea Pugnana, Lorenzo Perini, Jesse Davis, and Salvatore Ruggieri. 2024.
+Deep Neural Network Benchmarks for Selective Classification.
+\textit{Journal of Data-centric Machine Learning Research (DMLR)} (2024).
+
+\bibitem{tan2025finfrerag}
+Xiaoyu Tan, Yuchen Ma, et al. 2025.
+Understanding Structured Financial Data with LLMs: A Case Study on Fraud Detection.
+\textit{arXiv preprint arXiv:2512.13040} (2025).
+
+\end{thebibliography}
+
+\end{document}

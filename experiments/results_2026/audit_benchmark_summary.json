@@ -1,0 +1,71 @@
+{
+    "dataset": "credit_card_fraud_detection_2026",
+    "n_total": 100000,
+    "n_frauds_total": 2055,
+    "fraud_rate_total": 0.02055,
+    "n_train": 66388,
+    "n_val": 16905,
+    "n_test": 16707,
+    "opt_T": 0.757656991481781,
+    "opt_thresh": 0.08,
+    "tau_sigma": 0.0879652127623558,
+    "ambiguity_band": 0.03,
+    "coverage": 0.9014185670676962,
+    "escalation_rate": 0.09858143293230381,
+    "n_auto": 15060,
+    "n_esc": 1647,
+    "sys1_ms_per_tx": 0.029031376548331295,
+    "sys1_single_tx_ms": 1.151700196787715,
+    "scorer_single_tx_ms": 0.3447068762034178,
+    "mc_single_tx_ms": 0.8069933205842972,
+    "measured_sim_ms_per_tx": 0.04087150547977424,
+    "projected_sync_llm_ms_per_tx": 147.89831882030393,
+    "projected_sync_llm_single_tx_ms_per_tx": 142.00961303427442,
+    "models": [
+        {
+            "name": "1. CreditNet Uncalibrated (pw)",
+            "roc_auc": 0.8388567924738056,
+            "pr_auc": 0.1309065821603807,
+            "f1": 0.16421052631578947,
+            "ece": 0.23354871189482068,
+            "silent_fn": 21,
+            "coverage": 1.0
+        },
+        {
+            "name": "2. CreditNet TempScaled (T=0.76)",
+            "roc_auc": 0.8388567924738056,
+            "pr_auc": 0.13090658216038067,
+            "f1": 0.16421052631578947,
+            "ece": 0.2019794861944772,
+            "silent_fn": 35,
+            "coverage": 1.0
+        },
+        {
+            "name": "3. LightGBM Baseline (Forced)",
+            "roc_auc": 0.8425837594841723,
+            "pr_auc": 0.1602662850171043,
+            "f1": 0.234375,
+            "ece": 0.0055876359315683065,
+            "silent_fn": 232,
+            "coverage": 1.0
+        },
+        {
+            "name": "4. Selective Abstention (Auto-Only)",
+            "roc_auc": 0.8396445962792812,
+            "pr_auc": 0.15828350109120712,
+            "f1": 0.25,
+            "ece": 0.004921095047643837,
+            "silent_fn": 170,
+            "coverage": 0.9014185670676962
+        },
+        {
+            "name": "5. Proposed Hybrid Cascade (Sys1+Sys2)",
+            "roc_auc": 0.8381001431310968,
+            "pr_auc": 0.14849069341802146,
+            "f1": 0.1682509505703422,
+            "ece": 0.009828895217907732,
+            "silent_fn": 175,
+            "coverage": 1.0
+        }
+    ]
+}

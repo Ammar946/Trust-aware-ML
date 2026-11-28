@@ -1,0 +1,290 @@
+{
+  "multi_seed_5": {
+    "per_seed": [
+      {
+        "seed": 42,
+        "opt_T": 0.757656991481781,
+        "tau_sigma": 0.0879652127623558,
+        "ambiguity_band": 0.03,
+        "coverage": 0.9014185670676962,
+        "auto_f1": 0.25,
+        "auto_ece": 0.004921095047643837,
+        "auto_roc_auc": 0.8396445962792812,
+        "auto_pr_auc": 0.15828350109120712,
+        "auto_silent_fn": 170,
+        "creditnet_uncal_ece": 0.23354871189482068,
+        "creditnet_ts_ece": 0.2019794861944772,
+        "creditnet_roc_auc": 0.8388567924738056
+      },
+      {
+        "seed": 43,
+        "opt_T": 0.7527287006378174,
+        "tau_sigma": 0.08619193732738495,
+        "ambiguity_band": 0.03,
+        "coverage": 0.9001616089064464,
+        "auto_f1": 0.25870646766169153,
+        "auto_ece": 0.0044337523414626455,
+        "auto_roc_auc": 0.8372076601204721,
+        "auto_pr_auc": 0.15826317222442413,
+        "auto_silent_fn": 169,
+        "creditnet_uncal_ece": 0.23494913717911886,
+        "creditnet_ts_ece": 0.206016120725457,
+        "creditnet_roc_auc": 0.8324087712959618
+      },
+      {
+        "seed": 44,
+        "opt_T": 0.6074013710021973,
+        "tau_sigma": 0.0746246948838234,
+        "ambiguity_band": 0.03,
+        "coverage": 0.8999221883043036,
+        "auto_f1": 0.2375886524822695,
+        "auto_ece": 0.004320118623947752,
+        "auto_roc_auc": 0.8348356440636672,
+        "auto_pr_auc": 0.14847370680627972,
+        "auto_silent_fn": 171,
+        "creditnet_uncal_ece": 0.19679629114326758,
+        "creditnet_ts_ece": 0.14220511040464068,
+        "creditnet_roc_auc": 0.8368845710235959
+      },
+      {
+        "seed": 45,
+        "opt_T": 0.9260028600692749,
+        "tau_sigma": 0.07186733186244965,
+        "ambiguity_band": 0.035,
+        "coverage": 0.8986652301430538,
+        "auto_f1": 0.18362282878411912,
+        "auto_ece": 0.003844632395565747,
+        "auto_roc_auc": 0.8047983345658293,
+        "auto_pr_auc": 0.10533935166017945,
+        "auto_silent_fn": 168,
+        "creditnet_uncal_ece": 0.2360965801112944,
+        "creditnet_ts_ece": 0.22580787781546827,
+        "creditnet_roc_auc": 0.8354161745087686
+      },
+      {
+        "seed": 46,
+        "opt_T": 0.8010057806968689,
+        "tau_sigma": 0.08083468675613403,
+        "ambiguity_band": 0.03,
+        "coverage": 0.9040521936912671,
+        "auto_f1": 0.22692307692307692,
+        "auto_ece": 0.004284130429591886,
+        "auto_roc_auc": 0.8296427178635739,
+        "auto_pr_auc": 0.13538801612844242,
+        "auto_silent_fn": 168,
+        "creditnet_uncal_ece": 0.24100614458495553,
+        "creditnet_ts_ece": 0.218381691321587,
+        "creditnet_roc_auc": 0.8358281975209138
+      }
+    ],
+    "aggregate": {
+      "coverage": {
+        "mean": 0.9008439576225534,
+        "std": 0.0020423679004656146
+      },
+      "auto_f1": {
+        "mean": 0.2313682051702314,
+        "std": 0.029294190852358376
+      },
+      "auto_ece": {
+        "mean": 0.004360745767642374,
+        "std": 0.00038510218224674267
+      },
+      "auto_roc_auc": {
+        "mean": 0.8292257905785647,
+        "std": 0.014147496645632557
+      },
+      "auto_pr_auc": {
+        "mean": 0.14114954958210657,
+        "std": 0.022111406537404767
+      },
+      "auto_silent_fn": {
+        "mean": 169.2,
+        "std": 1.3038404810405297
+      },
+      "creditnet_uncal_ece": {
+        "mean": 0.22847937298269141,
+        "std": 0.01793262091707708
+      },
+      "creditnet_ts_ece": {
+        "mean": 0.19887805729232605,
+        "std": 0.03308323099963524
+      },
+      "creditnet_roc_auc": {
+        "mean": 0.8358789013646092,
+        "std": 0.0023525356871602395
+      },
+      "opt_T": {
+        "mean": 0.7689591407775879,
+        "std": 0.11421667527085937
+      },
+      "tau_sigma": {
+        "mean": 0.08029677271842957,
+        "std": 0.0070191742764413746
+      }
+    }
+  },
+  "gate_ablation": {
+    "forced_no_gate": {
+      "name": "1. No Gate (Forced 100%)",
+      "coverage": 1.0,
+      "n_automated": 16707,
+      "n_escalated": 0,
+      "roc_auc": 0.8425837594841723,
+      "pr_auc": 0.1602662850171043,
+      "f1": 0.234375,
+      "ece": 0.0055876359315683065,
+      "silent_fn_auto": 232,
+      "escalated_frauds_caught": 0,
+      "escalated_fraud_share": 0.0
+    },
+    "random_abstention": {
+      "name": "2. Random Abstention (Matched Cov)",
+      "coverage": 0.9014185670676962,
+      "f1": 0.23643318593590754,
+      "ece": 0.005485558330611101,
+      "silent_fn_auto": 208.6,
+      "escalated_frauds_caught": 34.4
+    },
+    "epistemic_only": {
+      "name": "3. Epistemic-Only Gate (\u03c3_MC)",
+      "coverage": 0.9014185670676962,
+      "n_automated": 15060,
+      "n_escalated": 1647,
+      "roc_auc": 0.8407797241646517,
+      "pr_auc": 0.14727260180774218,
+      "f1": 0.21037037037037037,
+      "ece": 0.004268732347390407,
+      "silent_fn_auto": 186,
+      "escalated_frauds_caught": 95,
+      "escalated_fraud_share": 0.26988636363636365
+    },
+    "aleatoric_only": {
+      "name": "4. Aleatoric-Only Gate (|p - \u03b8*|)",
+      "coverage": 0.9014185670676962,
+      "n_automated": 15060,
+      "n_escalated": 1647,
+      "roc_auc": 0.8297708615537862,
+      "pr_auc": 0.16094303504238858,
+      "f1": 0.2705479452054795,
+      "ece": 0.0043732082870659,
+      "silent_fn_auto": 148,
+      "escalated_frauds_caught": 125,
+      "escalated_fraud_share": 0.35511363636363635
+    },
+    "dual_gate": {
+      "name": "5. Proposed Dual Gate (Alea + Epi)",
+      "coverage": 0.9014185670676962,
+      "n_automated": 15060,
+      "n_escalated": 1647,
+      "roc_auc": 0.8396445962792812,
+      "pr_auc": 0.15828350109120712,
+      "f1": 0.25,
+      "ece": 0.004921095047643837,
+      "silent_fn_auto": 170,
+      "escalated_frauds_caught": 107,
+      "escalated_fraud_share": 0.3039772727272727
+    },
+    "escalation_overlap": {
+      "total_escalated": 1647,
+      "aleatoric_only_count": 630,
+      "epistemic_only_count": 858,
+      "both_triggers_count": 159,
+      "frauds_in_aleatoric_only": 51,
+      "frauds_in_epistemic_only": 39,
+      "frauds_in_both": 17
+    },
+    "aurc": {
+      "epistemic_std": 0.018597574291124776,
+      "aleatoric_inv_margin": 0.21544116565492333,
+      "combined_dual_rank": 0.015316505123024366
+    }
+  },
+  "calibration_diagnosis": [
+    {
+      "name": "CreditNet (pw=24.25, Uncalibrated)",
+      "temperature": 1.0,
+      "threshold": 0.5,
+      "roc_auc": 0.8388567924738056,
+      "pr_auc": 0.1309065821603807,
+      "f1": 0.16421052631578947,
+      "ece": 0.23354871189482068,
+      "brier": 0.10549507549060634
+    },
+    {
+      "name": "CreditNet (pw=24.25 + TempScaling T=0.76)",
+      "temperature": 0.757656991481781,
+      "threshold": 0.5,
+      "roc_auc": 0.8388567924738056,
+      "pr_auc": 0.13090658216038067,
+      "f1": 0.16421052631578947,
+      "ece": 0.2019794861944772,
+      "brier": 0.09982302393826441
+    },
+    {
+      "name": "CreditNet (pw=24.25 + Platt Scaling)",
+      "temperature": null,
+      "threshold": 0.095,
+      "roc_auc": 0.8388567924738057,
+      "pr_auc": 0.13090658216038067,
+      "f1": 0.209277238403452,
+      "ece": 0.0010125227660491918,
+      "brier": 0.019402697368223983
+    },
+    {
+      "name": "CreditNet (Unweighted pw=1.0, Uncalibrated)",
+      "temperature": 1.0,
+      "threshold": 0.08499999999999999,
+      "roc_auc": 0.8312958575359217,
+      "pr_auc": 0.1204863219649615,
+      "f1": 0.18344519015659955,
+      "ece": 0.005016387971230139,
+      "brier": 0.019568213150045706
+    },
+    {
+      "name": "CreditNet (Unweighted pw=1.0 + TempScaling T=1.03)",
+      "temperature": 1.0336297750473022,
+      "threshold": 0.08499999999999999,
+      "roc_auc": 0.8312958575359217,
+      "pr_auc": 0.12048632196496152,
+      "f1": 0.18921668362156663,
+      "ece": 0.003304925984073928,
+      "brier": 0.019534994519325853
+    }
+  ],
+  "sys2_calibration_comparison": {
+    "val_tuned_alpha": 0.05,
+    "models": [
+      {
+        "name": "LightGBM Forced Baseline",
+        "roc_auc": 0.8425837594841723,
+        "pr_auc": 0.1602662850171043,
+        "f1": 0.234375,
+        "ece": 0.0055876359315683065,
+        "silent_fn": 232,
+        "escalated_fp": 272,
+        "escalated_recall": 0.4205607476635514
+      },
+      {
+        "name": "Cascade w/ Untuned Rule Proxy",
+        "roc_auc": 0.8381001431310968,
+        "pr_auc": 0.14849069341802146,
+        "f1": 0.1682509505703422,
+        "ece": 0.009828895217907732,
+        "silent_fn": 175,
+        "escalated_fp": 1295,
+        "escalated_recall": 0.9532710280373832
+      },
+      {
+        "name": "Cascade w/ Val-Calibrated Sys-2",
+        "roc_auc": 0.843010199827687,
+        "pr_auc": 0.16024621449534926,
+        "f1": 0.23381642512077294,
+        "ece": 0.005498355718203395,
+        "silent_fn": 231,
+        "escalated_fp": 282,
+        "escalated_recall": 0.42990654205607476
+      }
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+# Virtual Environments
+venv/
+env/
+ENV/
+.venv/
+
+# Python Bytecode & Caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.coverage
+.mplconfig/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# LaTeX Build Artifacts
+*.aux
+*.log
+*.out
+*.toc
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# Heavy Archives & Local Literature Caches
+*.zip
+extracted_papers/
+PAPERS/
+
+# OS / Editor Files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Environment Variables & Secrets
+.env

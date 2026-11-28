@@ -1,0 +1,33 @@
+{
+    "dataset": {
+        "path": "credit_card_fraud_detection_2026.csv",
+        "total_samples": 100000,
+        "fraud_count": 2055,
+        "test_samples": 16707
+    },
+    "optimal_temperature": 0.757656991481781,
+    "decision_threshold": 0.8,
+    "tau_sigma_90pct": 0.07900993525981903,
+    "calibration": {
+        "ece_uncalibrated": 0.23354871189482068,
+        "ece_calibrated": 0.2019794861944772,
+        "brier_uncalibrated": 0.10549507549060634,
+        "brier_calibrated": 0.09982302393826441,
+        "roc_auc": 0.8388567924738056,
+        "pr_auc": 0.13090658216038067
+    },
+    "uncertainty": {
+        "mean_epistemic_std": 0.05473215505480766,
+        "std_correct": 0.05424842983484268,
+        "std_incorrect": 0.06941081583499908,
+        "high_conf_wrong": 37,
+        "recoverable_errors": 2,
+        "silent_killers": 35
+    },
+    "financial_optimization": {
+        "baseline_loss_usd": 71010.0,
+        "optimal_loss_usd": 57095.0,
+        "dollar_savings_usd": 13915.0,
+        "optimal_coverage": 0.6795953791823787
+    }
+}
